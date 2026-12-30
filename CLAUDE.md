@@ -58,6 +58,7 @@ All image-pipeline improvements are behind **feature flags in `config.py`** (env
 - **Service worker never caches `/static/uploads/`** (it used to, despite the comment); cache bumped to `pop-shell-v3`.
 - **Mobile layout** — 2-column catalog, one swipeable filter row, `minmax(0, 1fr)` on the Outfits/Calendar grids (a bare `1fr` overflowed on long no-wrap names), 16px inputs (stops iOS focus-zoom), `viewport-fit=cover` + safe-area padding on the tab bar, themed link colour via `:where(a)`.
 - Gunicorn threads default 8 (was 4); DB indexes on the per-image ownership lookups.
+- **Export for Claude** (`/export/claude`, `app.py: export_claude`) — logged-in, plain-text summary of the user's own closet (grouped by type), saved outfits (top 50), style profile and wishlist, for pasting into a Claude memory file. Read-only; nothing is sent anywhere. Not linked from the UI yet.
 
 ### Key files
 | File | Role |
@@ -97,7 +98,7 @@ GEMINI_API_KEY is optional — without it the app runs fine and the photo-import
 
 ## Testing Status
 
-**Current source of truth: `tests/test_security.py`, run with `python3 -m pytest -q`** — 65 automated tests as of 2026-11-10 (auth flows, cross-user isolation, upload safety + normalisation, thumbnails, background jobs, outfit/calendar deletes, admin routes, error/timing logging, link-import's SSRF guard). The phase-by-phase log below is the original manual verification pass from the initial build and is historical — real, but no longer the primary signal of what's covered.
+**Current source of truth: `tests/test_security.py`, run with `python3 -m pytest -q`** — 67 automated tests as of 2026-12-30 (auth flows, cross-user isolation (incl. `/export/claude`), upload safety + normalisation, thumbnails, background jobs, outfit/calendar deletes, admin routes, error/timing logging, link-import's SSRF guard). The phase-by-phase log below is the original manual verification pass from the initial build and is historical — real, but no longer the primary signal of what's covered.
 
 ### Phase 1 — Backend & Routes (COMPLETE, done without API key)
 

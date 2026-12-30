@@ -10,8 +10,9 @@ import threading
 import time
 import traceback
 import uuid
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
 
@@ -1725,6 +1726,46 @@ def style_refresh():
         return jsonify({"summary": summary})
     except Exception as e:
         return _internal_error(request.path, e, "Couldn't refresh your style profile. Please try again.")
+
+
+# --- Export for Claude memory ---
+
+@app.route("/export/claude")
+def export_claude():
+    """Compact, plain-text summary of this user's closet, outfits, style profile
+    and wishlist, sized to fit a Claude memory file. Behind the normal login."""
+    uid = session['user_id']
+    garments = get_all_garments(uid)
+    by_type = defaultdict(list)
+    for g in garments:
+        bits = [g.get('name') or '']
+        for key in ('color', 'brand', 'fit', 'material', 'size'):
+            if g.get(key):
+                bits.append(str(g[key]))
+        if g.get('worn_count'):
+            bits.append(f"worn {g['worn_count']}x")
+        by_type[(g.get('type') or 'other').strip().lower()].append(" · ".join(bits))
+    lines = [f"# Closet ({len(garments)} items, exported {datetime.now(timezone.utc):%Y-%m-%d})", ""]
+    for t in sorted(by_type):
+        lines.append(f"## {t} ({len(by_type[t])})")
+        lines += [f"- {x}" for x in sorted(by_type[t])]
+        lines.append("")
+    outfits = get_outfits(uid, limit=50)
+    if outfits:
+        lines.append("## Saved outfits")
+        for o in outfits:
+            items = ", ".join(i.get('name', '') for i in o.get('garments', []))
+            rating = f" ({o['rating']}/5)" if o.get('rating') else ""
+            lines.append(f"- {o['name']}{rating}: {items}")
+        lines.append("")
+    profile = get_style_profile(uid)
+    if profile and profile.get('summary'):
+        lines += ["## Style profile", profile['summary'], ""]
+    wish = get_wishlist_items(uid)
+    if wish:
+        lines.append("## Wishlist")
+        lines += ["- " + " · ".join(x for x in (w['title'], w.get('source'), w.get('price')) if x) for w in wish]
+    return app.response_class("\n".join(lines), mimetype="text/plain")
 
 
 if __name__ == "__main__":
