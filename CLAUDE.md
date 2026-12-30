@@ -98,7 +98,7 @@ GEMINI_API_KEY is optional — without it the app runs fine and the photo-import
 
 ## Testing Status
 
-**Current source of truth: `tests/test_security.py`, run with `python3 -m pytest -q`** — 67 automated tests as of 2026-12-30 (auth flows, cross-user isolation (incl. `/export/claude`), upload safety + normalisation, thumbnails, background jobs, outfit/calendar deletes, admin routes, error/timing logging, link-import's SSRF guard). The phase-by-phase log below is the original manual verification pass from the initial build and is historical — real, but no longer the primary signal of what's covered.
+**Current source of truth: `tests/test_security.py`, run with `python3 -m pytest -q`** — 71 automated tests as of 2026-12-30 (auth flows, cross-user isolation (incl. `/export/claude`), upload safety + normalisation, thumbnails, background jobs, outfit/calendar deletes, admin routes, error/timing logging, link-import's SSRF guard). The phase-by-phase log below is the original manual verification pass from the initial build and is historical — real, but no longer the primary signal of what's covered.
 
 ### Phase 1 — Backend & Routes (COMPLETE, done without API key)
 

@@ -3,6 +3,9 @@ anthropic
 google-genai
 rembg[cpu]
 chromadb
+# tokenizers 1.0 dropped Tokenizer.enable_truncation, which chromadb's ONNX
+# MiniLM embedder still calls — every embed/search fails without this pin.
+tokenizers<1
 Pillow
 pillow-heif; python_version >= '3.10'
 python-dotenv

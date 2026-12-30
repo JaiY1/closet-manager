@@ -820,7 +820,8 @@ def test_tryon_cache_hit_resolves_without_a_job(app_module, logged_in, monkeypat
     monkeypatch.setattr(app_module, "GEMINI_API_KEY", "fake")
     body_rel, gid = _setup_tryon_garment(app_module, uid, "cache")
 
-    key = app_module._tryon_key(uid, body_rel, [gid])
+    image_path = app_module.get_garment(gid, uid)["image_path"]
+    key = app_module._tryon_key(uid, body_rel, [gid], [image_path])
     cached_rel = f"uploads/{app_module._unique_name('tryon_', '.png')}"
     (app_module.DATA_DIR / cached_rel).write_bytes(b"fake-cached-png")
     app_module._tryon_cache[key] = cached_rel
@@ -830,6 +831,52 @@ def test_tryon_cache_hit_resolves_without_a_job(app_module, logged_in, monkeypat
     body = r.get_json()
     assert body.get("cached") is True
     assert "job_id" not in body
+
+
+def test_tryon_cache_misses_after_garment_photo_changes(app_module, logged_in, monkeypatch):
+    # Regression: the cache was keyed by garment ids only, so replacing a
+    # garment's photo kept serving the render of the old photo.
+    c, uid = logged_in
+    monkeypatch.setattr(app_module, "GEMINI_API_KEY", "fake")
+    body_rel, gid = _setup_tryon_garment(app_module, uid, "photo-swap")
+    old_path = app_module.get_garment(gid, uid)["image_path"]
+    cached_rel = f"uploads/{app_module._unique_name('tryon_', '.png')}"
+    (app_module.DATA_DIR / cached_rel).write_bytes(b"stale-render")
+    app_module._tryon_cache[app_module._tryon_key(uid, body_rel, [gid], [old_path])] = cached_rel
+
+    new_rel = app_module._save_image(_jpeg_bytes(), "swap_", "new.jpg")
+    app_module.update_garment(gid, uid, image_path=new_rel)
+    monkeypatch.setattr(app_module.threading, "Thread", lambda *a, **k: type("T", (), {"start": lambda self: None})())
+
+    r = c.post("/suggest/tryon", json={"garment_ids": [gid]})
+    assert r.status_code == 200
+    assert "job_id" in r.get_json(), "a new photo must not hit the old render's cache entry"
+
+
+def test_calendar_rejects_malformed_date(logged_in):
+    c, _ = logged_in
+    r = c.post("/calendar", json={"date": "not-a-date", "garment_ids": []})
+    assert r.status_code == 400
+
+
+def test_session_for_deleted_user_is_cleared(app_module):
+    with app_module.app.test_client() as c:
+        with c.session_transaction() as s:
+            s["user_id"] = 987654321
+        r = c.get("/")
+        assert r.status_code == 302 and "/login" in r.headers["Location"]
+        with c.session_transaction() as s:
+            assert "user_id" not in s
+
+
+def test_assert_public_host_blocks_cgnat_and_mapped(monkeypatch):
+    import link_import
+    for addr in ("100.64.0.1", "::ffff:127.0.0.1"):
+        fam = link_import.socket.AF_INET6 if ":" in addr else link_import.socket.AF_INET
+        monkeypatch.setattr(link_import.socket, "getaddrinfo",
+                            lambda *a, _f=fam, _a=addr, **k: [(_f, link_import.socket.SOCK_STREAM, 6, "", (_a, 0))])
+        with pytest.raises(link_import.LinkFetchError):
+            link_import._assert_public_host("http://example.test/")
 
 
 # --- Mobile speed + upload handling (thumbnails, upright photos, lighter import) ---

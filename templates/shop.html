@@ -177,8 +177,12 @@
           card.innerHTML = `
             <div class="gap-category">${esc(g.category)}</div>
             <div class="gap-reason">${esc(g.reason)}</div>
-            <button class="btn btn-primary btn-pill btn-sm" onclick="shopGap('${esc(g.search_query).replace(/'/g, "\\'")}')">Shop this →</button>
+            <button class="btn btn-primary btn-pill btn-sm" type="button">Shop this →</button>
           `;
+          // Bound here rather than via an inline onclick: esc() turns ' into
+          // &#39;, which the browser decodes back to ' inside the attribute,
+          // so a query like "women's boots" broke the inline JS string.
+          card.querySelector('button').addEventListener('click', () => shopGap(g.search_query));
           grid.appendChild(card);
         });
       }

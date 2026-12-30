@@ -55,7 +55,12 @@ def _assert_public_host(url: str):
             ip = ipaddress.ip_address(info[4][0])
         except ValueError:
             raise LinkFetchError("That URL isn't reachable.")
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+        if getattr(ip, "ipv4_mapped", None):
+            ip = ip.ipv4_mapped  # ::ffff:10.0.0.1 is really 10.0.0.1
+        # not is_global also covers ranges is_private misses on older Pythons,
+        # e.g. 100.64.0.0/10 (carrier-grade NAT / some platforms' internal nets).
+        if (not ip.is_global or ip.is_private or ip.is_loopback or ip.is_link_local
+                or ip.is_reserved or ip.is_multicast):
             raise LinkFetchError("That URL isn't reachable.")
 
 

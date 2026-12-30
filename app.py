@@ -253,6 +253,12 @@ def _save_image(data: bytes, prefix: str, filename: str = "") -> str:
     return f"uploads/{fname}"
 
 
+def _access_code_ok(supplied) -> bool:
+    """Constant-time ACCESS_CODE check for the admin routes (a plain != leaks
+    how much of the code matched through response timing)."""
+    return bool(ACCESS_CODE) and secrets.compare_digest((supplied or '').encode(), ACCESS_CODE.encode())
+
+
 def _cap_blocked(uid):
     """Return a user-facing message if a new image generation would exceed a cost
     cap, else None. Checked before every real (non-cached) Gemini image call."""
@@ -313,7 +319,12 @@ def require_login():
         return redirect(url_for('login_page'))
     if request.endpoint not in _SECURE_ACCOUNT_EXEMPT:
         user = get_user(session['user_id'])
-        if user and user['auth_provider'] == 'legacy':
+        if user is None:
+            # Session for an account that no longer exists — don't keep serving
+            # pages as a phantom user.
+            session.clear()
+            return redirect(url_for('login_page'))
+        if user['auth_provider'] == 'legacy':
             return redirect(url_for('secure_account_page'))
 
 
@@ -630,13 +641,14 @@ def _upload_limit_overrides():
 
 
 @app.route("/admin/import-data", methods=["POST"])
+@limiter.limit("20 per minute")
 def admin_import_data():
     """Extract a scripts/export_data.sh tarball into DATA_DIR, merging/overwriting
     matching files. Usage: curl -F "code=<ACCESS_CODE>" -F "data=@closet-data-*.tar.gz" <url>/admin/import-data
     Restart the app afterward so DB/vector-store connections see the new files."""
     if not ACCESS_CODE:
         return jsonify({"error": "ACCESS_CODE is not configured — refusing to run unguarded."}), 403
-    if (request.form.get('code') or '') != ACCESS_CODE:
+    if not _access_code_ok(request.form.get('code')):
         return jsonify({"error": "Invalid or missing access code."}), 403
     if 'data' not in request.files or not request.files['data'].filename:
         return jsonify({"error": "No tarball provided (multipart field name: data)."}), 400
@@ -656,7 +668,12 @@ def admin_import_data():
                     return jsonify({"error": f"Refusing unsafe path in archive: {member.name}"}), 400
                 if member.issym() or member.islnk():
                     return jsonify({"error": f"Refusing symlink in archive: {member.name}"}), 400
-            tar.extractall(path=data_dir_resolved)
+            # filter="data" (Python 3.11.4+) additionally refuses device files,
+            # setuid bits and other special members the checks above don't cover.
+            if hasattr(tarfile, "data_filter"):
+                tar.extractall(path=data_dir_resolved, filter="data")
+            else:
+                tar.extractall(path=data_dir_resolved)
             extracted_count = len(members)
     except tarfile.TarError as e:
         return jsonify({"error": f"Invalid tarball: {e}"}), 400
@@ -679,17 +696,19 @@ def admin_import_data():
 # the Railway container, so this is the only way to touch the live DB.
 
 @app.route("/admin/list-users")
+@limiter.limit("20 per minute")
 def admin_list_users():
     """Usage: curl "<url>/admin/list-users?code=<ACCESS_CODE>" — find the
     from/to user IDs before calling /admin/merge-user."""
     if not ACCESS_CODE:
         return jsonify({"error": "ACCESS_CODE is not configured — refusing to run unguarded."}), 403
-    if (request.args.get('code') or '') != ACCESS_CODE:
+    if not _access_code_ok(request.args.get('code')):
         return jsonify({"error": "Invalid or missing access code."}), 403
     return jsonify({"users": list_users_with_counts()})
 
 
 @app.route("/admin/merge-user", methods=["POST"])
+@limiter.limit("20 per minute")
 def admin_merge_user():
     """Usage: curl -X POST -d "code=<ACCESS_CODE>" -d "from_user_id=1" -d "to_user_id=3"
     <url>/admin/merge-user
@@ -697,7 +716,7 @@ def admin_merge_user():
     from from_user_id onto to_user_id. Source account is left in place, now empty."""
     if not ACCESS_CODE:
         return jsonify({"error": "ACCESS_CODE is not configured — refusing to run unguarded."}), 403
-    if (request.form.get('code') or '') != ACCESS_CODE:
+    if not _access_code_ok(request.form.get('code')):
         return jsonify({"error": "Invalid or missing access code."}), 403
     try:
         from_id = int(request.form.get('from_user_id', ''))
@@ -723,6 +742,7 @@ def admin_merge_user():
 
 
 @app.route("/admin/errors")
+@limiter.limit("20 per minute")
 def admin_errors():
     """Usage: curl "<url>/admin/errors?code=<ACCESS_CODE>" (add &format=json for
     raw JSON instead of the HTML view). Every 500 — request-cycle or
@@ -730,7 +750,7 @@ def admin_errors():
     users are visible without watching Railway's live console logs."""
     if not ACCESS_CODE:
         return jsonify({"error": "ACCESS_CODE is not configured — refusing to run unguarded."}), 403
-    if (request.args.get('code') or '') != ACCESS_CODE:
+    if not _access_code_ok(request.args.get('code')):
         return jsonify({"error": "Invalid or missing access code."}), 403
     try:
         limit = min(int(request.args.get('limit', 200)), 1000)
@@ -743,13 +763,14 @@ def admin_errors():
 
 
 @app.route("/admin/timing")
+@limiter.limit("20 per minute")
 def admin_timing():
     """Usage: curl "<url>/admin/timing?code=<ACCESS_CODE>" (add &format=json).
     Per-kind Gemini call stats (count/avg/min/max/retry%) recorded by
     imagegen.py on every real (non-cached) call — see record_gemini_timing()."""
     if not ACCESS_CODE:
         return jsonify({"error": "ACCESS_CODE is not configured — refusing to run unguarded."}), 403
-    if (request.args.get('code') or '') != ACCESS_CODE:
+    if not _access_code_ok(request.args.get('code')):
         return jsonify({"error": "Invalid or missing access code."}), 403
     summary = get_gemini_timing_summary()
     if request.args.get('format') == 'json':
@@ -1039,7 +1060,7 @@ def _run_photo_analyze_job(job_id, uid, photo_bytes):
     except Exception as e:
         _record_error("/add/photo/analyze [detect]", type(e).__name__, e, traceback.format_exc(), uid)
         with _photo_jobs_lock:
-            _photo_jobs[job_id].update(status="error", error=f"Detection failed: {e}")
+            _photo_jobs[job_id].update(status="error", error="Couldn't detect garments in that photo. Please try again.")
         return
 
     # Claude's bounding boxes were unreliable for this composition (mirror
@@ -1310,6 +1331,10 @@ def log_today():
     data = request.json or {}
     if not data.get('date'):
         return jsonify({"error": "No date provided"}), 400
+    try:
+        datetime.strptime(str(data['date']), "%Y-%m-%d")
+    except ValueError:
+        return jsonify({"error": "Date must be YYYY-MM-DD"}), 400
     log_outfit(
         user_id=uid,
         date=data.get('date'),
@@ -1350,8 +1375,10 @@ _TRYON_INDEX = DATA_DIR / ".tryon_cache.json"
 _tryon_cache = {}
 
 
-def _tryon_key(uid, body_rel, ids):
-    return f"{uid}|{body_rel}|{','.join(str(i) for i in ids)}"
+def _tryon_key(uid, body_rel, ids, image_paths=()):
+    # Image paths are part of the key so replacing a garment's photo (new
+    # filename) doesn't keep serving a render of the old one.
+    return f"{uid}|{body_rel}|{','.join(str(i) for i in ids)}|{','.join(image_paths)}"
 
 
 def _load_tryon_cache():
@@ -1564,16 +1591,14 @@ def suggest_tryon():
     if not body_bytes:
         return jsonify({"error": "no_body_photo"}), 400
 
-    key = _tryon_key(uid, body_rel, garment_ids)
+    garments = [g for g in (get_garment(gid, uid) for gid in garment_ids) if g]
+    key = _tryon_key(uid, body_rel, garment_ids, [g.get('image_path') or '' for g in garments])
     cached = _tryon_cache.get(key)
     if cached and (DATA_DIR / cached).is_file():
         return jsonify({"url": f"/static/{cached}", "cached": True})
 
     pngs, names = [], []
-    for gid in garment_ids:
-        g = get_garment(gid, uid)
-        if not g:
-            continue
+    for g in garments:
         png = _garment_png_bytes(g.get('image_path'))
         if png:
             pngs.append(png)
@@ -1773,4 +1798,5 @@ if __name__ == "__main__":
         print("WARNING: ANTHROPIC_API_KEY not set in .env")
     # Debug mode exposes the Werkzeug debugger (arbitrary code execution) — never
     # combine it with 0.0.0.0. Set FLASK_DEBUG=1 for local development reload.
-    app.run(debug=os.environ.get("FLASK_DEBUG") == "1", host="0.0.0.0", port=int(os.environ.get("PORT", 5002)))
+    debug = os.environ.get("FLASK_DEBUG") == "1"
+    app.run(debug=debug, host="127.0.0.1" if debug else "0.0.0.0", port=int(os.environ.get("PORT", 5002)))
