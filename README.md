@@ -23,7 +23,7 @@ python app.py           # http://localhost:5002
 
 ## Deployment
 
-Includes a `Procfile` (`gunicorn app:app`) and reads `PORT` from the environment, so it's ready to deploy on any Procfile-based host (Railway, Render, Heroku, etc.). Set `ANTHROPIC_API_KEY` in the host's environment variables.
+Includes a `Procfile` (`gunicorn app:app`) and reads `PORT` from the environment, so it deploys on Railway (see `DEPLOY.md`). Set `ANTHROPIC_API_KEY` in the host's environment variables.
 
 ## Stack
 
