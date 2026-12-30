@@ -966,3 +966,29 @@ def test_delete_calendar_entry_reverts_worn_count_and_is_owner_only(logged_in):
     assert c.delete(f"/calendar/{log_id}").status_code == 200
     assert get_garment(g, uid)["worn_count"] == 0
     assert not [l for l in get_calendar(uid) if l["date"] == "2026-03-03"]
+
+
+def test_export_requires_login(client):
+    resp = client.get("/export/claude")
+    assert resp.status_code == 302
+    assert "/login" in resp.headers["Location"]
+
+
+def test_export_lists_only_own_items(logged_in):
+    from database import add_garment, add_wishlist_item, get_or_create_user
+    c, uid = logged_in
+    add_garment(uid, "Export Test Jeans", "jeans", "indigo", "TestBrand", "relaxed",
+                "casual", [], "", "")
+    add_wishlist_item(uid, "Export Test Coat", "$40", "", "", "", "", "")
+    other = get_or_create_user("Someone Else Export")["id"]
+    add_garment(other, "Not Mine Jacket", "jacket", "red", "", "", "", [], "", "")
+    add_wishlist_item(other, "Not Mine Scarf", "$10", "", "", "", "", "")
+
+    resp = c.get("/export/claude")
+    assert resp.status_code == 200
+    assert resp.mimetype == "text/plain"
+    body = resp.get_data(as_text=True)
+    assert "- Export Test Jeans · indigo · TestBrand · relaxed" in body
+    assert "- Export Test Coat · $40" in body          # empty source skipped, no "·  ·"
+    assert "Not Mine Jacket" not in body
+    assert "Not Mine Scarf" not in body

@@ -11,6 +11,7 @@ AI-powered wardrobe catalog built with Flask and the Claude API. Catalog your ga
 - **Calendar** — log what you wore each day; auto-detect the outfit from a photo
 - **Style profile** — Claude Sonnet writes a natural-language summary of your style from your outfits and calendar history, used to personalize suggestions
 - **Outfit suggester** — RAG pipeline: semantic search retrieves relevant garments, Claude Haiku picks the outfit
+- **Export for Claude** — `/export/claude` returns a compact plain-text summary of your closet (grouped by type), saved outfits, style profile and wishlist, sized to paste into a Claude memory file so Claude can answer "do I own something like this?" outside the app
 
 ## Setup
 
@@ -27,5 +28,9 @@ Includes a `Procfile` (`gunicorn app:app`) and reads `PORT` from the environment
 ## Stack
 
 Flask · SQLite · ChromaDB (ONNX MiniLM embeddings) · Claude Haiku & Sonnet
+
+## Exporting your closet for Claude
+
+Sign in, then open `/export/claude`. The page is plain text and behind the normal login, so only you can see your own closet. Copy it into Claude (or have Claude read it) to keep a Claude memory file of your wardrobe up to date. Nothing is sent anywhere automatically.
 
 See `CLAUDE.md` for architecture notes and testing status.
