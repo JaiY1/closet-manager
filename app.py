@@ -10,8 +10,9 @@ import threading
 import time
 import traceback
 import uuid
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
 
@@ -1733,7 +1734,6 @@ def style_refresh():
 def export_claude():
     """Compact, plain-text summary of this user's closet, outfits, style profile
     and wishlist, sized to fit a Claude memory file. Behind the normal login."""
-    from collections import defaultdict
     uid = session['user_id']
     garments = get_all_garments(uid)
     by_type = defaultdict(list)
@@ -1745,7 +1745,7 @@ def export_claude():
         if g.get('worn_count'):
             bits.append(f"worn {g['worn_count']}x")
         by_type[(g.get('type') or 'other').strip().lower()].append(" · ".join(bits))
-    lines = [f"# Closet ({len(garments)} items, exported {datetime.utcnow():%Y-%m-%d})", ""]
+    lines = [f"# Closet ({len(garments)} items, exported {datetime.now(timezone.utc):%Y-%m-%d})", ""]
     for t in sorted(by_type):
         lines.append(f"## {t} ({len(by_type[t])})")
         lines += [f"- {x}" for x in sorted(by_type[t])]
@@ -1764,8 +1764,8 @@ def export_claude():
     wish = get_wishlist_items(uid)
     if wish:
         lines.append("## Wishlist")
-        lines += [f"- {w['title']} · {w.get('source') or ''} · {w.get('price') or ''}".rstrip(" ·") for w in wish]
-    return app.response_class("\n".join(lines), mimetype="text/plain; charset=utf-8")
+        lines += ["- " + " · ".join(x for x in (w['title'], w.get('source'), w.get('price')) if x) for w in wish]
+    return app.response_class("\n".join(lines), mimetype="text/plain")
 
 
 if __name__ == "__main__":
