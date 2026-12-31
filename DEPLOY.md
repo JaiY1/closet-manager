@@ -17,7 +17,7 @@ redeploys don't wipe data.
 | `ACCESS_CODE` | Shared gate for UAT — testers must enter this to log in. Keeps the URL closed to strangers |
 | `FEEDBACK_EMAIL` | Optional — shows a "Feedback" link that mailto:s testers' reports to you |
 
-Optional tuning: `GUNICORN_THREADS` (default 4), cost caps (`DAILY_USER_CAP`,
+Optional tuning: `GEMINI_IMAGE_MODEL` (default `gemini-nano-banana-3`), `GEMINI_THINKING_LEVEL` (default `minimal`; `default` lets the model choose), `GUNICORN_THREADS` (default 4), cost caps (`DAILY_USER_CAP`,
 `DAILY_GLOBAL_CAP`, `MONTHLY_GLOBAL_CAP`), and any image-pipeline feature flag
 (see `config.py`).
 

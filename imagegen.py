@@ -1,4 +1,4 @@
-"""Image generation layer — Google Gemini 2.5 Flash Image ("nano-banana").
+"""Image generation layer — Google Gemini Nano Banana 3 (`gemini-nano-banana-3`).
 
 Two jobs:
   1. reconstruct_garment() — turn a cropped garment (worn, occluded) into a clean
@@ -24,10 +24,8 @@ from database import record_gemini_timing
 from config import (
     GEMINI_API_KEY, IDENTITY_PROMPT_V2, BODY_INPUT_MAXPX,
     CUTOUT_FIDELITY, CUTOUT_RETRY, CACHE_CUTOUTS, DATA_DIR,
+    GEMINI_IMAGE_MODEL, GEMINI_THINKING_LEVEL,
 )
-
-# nano-banana. Image generation + editing from reference images.
-GEMINI_IMAGE_MODEL = "gemini-2.5-flash-image"
 
 # H: cache reconstructed cutouts by input hash so re-analyzing the same photo
 # (or re-confirming) never re-bills Gemini. Survives restarts (on disk).
@@ -43,6 +41,36 @@ def _get_client():
             raise RuntimeError("GEMINI_API_KEY not set in .env")
         _client = genai.Client(api_key=GEMINI_API_KEY)
     return _client
+
+
+def _image_config():
+    """Generation config asking for the configured thinking level, or None if
+    unset ("default") or this google-genai version can't express it."""
+    if not GEMINI_THINKING_LEVEL or GEMINI_THINKING_LEVEL == "default":
+        return None
+    try:
+        return types.GenerateContentConfig(
+            thinking_config=types.ThinkingConfig(thinking_level=GEMINI_THINKING_LEVEL.upper())
+        )
+    except Exception:
+        return None
+
+
+def _generate_image(contents):
+    """One Gemini image call. Sends the thinking-level setting when possible; if
+    the model rejects that setting, retries once without it so a config mismatch
+    never takes image generation down."""
+    client = _get_client()
+    config = _image_config()
+    if config is not None:
+        try:
+            return client.models.generate_content(
+                model=GEMINI_IMAGE_MODEL, contents=contents, config=config,
+            )
+        except Exception as e:
+            if "think" not in str(e).lower():
+                raise
+    return client.models.generate_content(model=GEMINI_IMAGE_MODEL, contents=contents)
 
 
 def _cache_get(key: str):
@@ -70,7 +98,10 @@ def _resize_to_jpeg(image_bytes: bytes, max_size: int = 1024) -> bytes:
 
 
 def _extract_image(response) -> bytes:
-    """Pull the first inline image out of a Gemini generate_content response."""
+    """Pull the final inline image out of a Gemini generate_content response.
+    Thinking models (Nano Banana 3) can also return interim "thought" images;
+    those parts are flagged `thought=True` and skipped in favour of the answer."""
+    final, interim = None, None
     for candidate in getattr(response, "candidates", None) or []:
         content = getattr(candidate, "content", None)
         for part in (getattr(content, "parts", None) or []):
@@ -79,8 +110,15 @@ def _extract_image(response) -> bytes:
                 data = inline.data
                 # SDK usually returns raw bytes; tolerate base64 str too.
                 if isinstance(data, str):
-                    return base64.b64decode(data)
-                return data
+                    data = base64.b64decode(data)
+                if getattr(part, "thought", False):
+                    interim = data
+                else:
+                    final = data
+    if final is not None:
+        return final
+    if interim is not None:
+        return interim
     raise RuntimeError("Gemini returned no image (possibly refused or safety-filtered)")
 
 
@@ -129,8 +167,7 @@ def generate_garment_cutout(photo_bytes: bytes, description: str) -> bytes:
     ref_px = 1280 if CUTOUT_FIDELITY else 1024
     prompt = _RECONSTRUCT_PROMPT_V2 if CUTOUT_FIDELITY else _RECONSTRUCT_PROMPT
     ref = _resize_to_jpeg(photo_bytes, max_size=ref_px)
-    response = _get_client().models.generate_content(
-        model=GEMINI_IMAGE_MODEL,
+    response = _generate_image(
         contents=[
             types.Part.from_bytes(data=ref, mime_type="image/jpeg"),
             prompt.format(description=description or "the clothing item"),
@@ -290,8 +327,7 @@ Recreate this exact item as one clean, flat product-catalog image:
 
 def _generate_normalized(image_bytes: bytes, description: str, framing: str) -> bytes:
     ref = _resize_to_jpeg(image_bytes, max_size=1280)
-    response = _get_client().models.generate_content(
-        model=GEMINI_IMAGE_MODEL,
+    response = _generate_image(
         contents=[
             types.Part.from_bytes(data=ref, mime_type="image/jpeg"),
             _NORMALIZE_PROMPT.format(description=description or "the clothing item", framing=framing),
@@ -367,8 +403,7 @@ def tryon(body_bytes: bytes, garment_pngs, description: str) -> bytes:
     contents.append(prompt.format(description=description or "the selected garments"))
 
     t0 = time.time()
-    response = _get_client().models.generate_content(
-        model=GEMINI_IMAGE_MODEL,
+    response = _generate_image(
         contents=contents,
     )
     result = _extract_image(response)

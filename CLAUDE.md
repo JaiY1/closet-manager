@@ -22,7 +22,7 @@ Personal wardrobe app built with Flask + Claude API. Third project in this repo 
 - **Shop UI** (`templates/shop.html`) — intentionally plain/functional styling; flagged for a design pass later, don't over-invest here
 
 ### What's built (V3 — AI Photo, powered by Gemini)
-Image generation runs on **Google Gemini 2.5 Flash Image** ("nano-banana", `gemini-2.5-flash-image`) via the `google-genai` SDK — Anthropic has no image-generation API, so this is a second vendor. All lives in `imagegen.py`. **Requires `GEMINI_API_KEY` on a billing-enabled Google Cloud project** — the image model is NOT on the free tier (free tier returns `429 limit: 0`). ~$0.04 per generated image, ~8–15s each.
+Image generation runs on **Google Gemini Nano Banana 3** (`gemini-nano-banana-3`, switched Dec 31 2026 from `gemini-2.5-flash-image`, which Google retires as early as Mar 15 2027) via the `google-genai` SDK — Anthropic has no image-generation API, so this is a second vendor. All lives in `imagegen.py`. **Requires `GEMINI_API_KEY` on a billing-enabled Google Cloud project** — the image model is NOT on the free tier (free tier returns `429 limit: 0`). ~$0.034 per 1K image plus a little for input photos and thinking (thinking is set to `minimal` via `GEMINI_THINKING_LEVEL`), ~8–15s each. Model and thinking level are env-configurable (`GEMINI_IMAGE_MODEL`, `GEMINI_THINKING_LEVEL`) so you can roll back on Railway without a deploy.
 
 - **Photo import** (`/add/photo`) — drop an outfit selfie → `vision.detect_garments_in_photo` (Claude Haiku, one call) returns each worn garment with attributes + a normalized `[l,t,r,b]` bbox → `app._crop_bbox` pads ~12% and crops → `imagegen.reconstruct_garment` renders each as a clean ghost-mannequin cutout on a solid background → chroma-keyed to a transparent PNG. Returns base64 previews for a **review grid** (`templates/add_photo.html`); nothing is saved until the user confirms via `/add/photo/confirm`, which inserts through the normal `add_garment` + `embed_garment` path. Detection can over-segment (e.g. reads slide stripes as "socks") — the review/uncheck step is the guardrail, so keep it.
 - **Chroma-key** (`imagegen.chroma_key_to_png`) — Gemini honors "solid green background" but renders a *muted sage*, not `#00ff00`, so the keyer **samples the actual border median** rather than assuming a fixed key. Backgrounds come back near-uniform (border std ~2); a tight smoothstep ramp (`_TRANSPARENT_T=28`, `_OPAQUE_T=72`) keys them out while leaving the garment opaque, plus a despill pass. Numpy-based, ported from the "Extract Clothing" skill gist — no external skill dependency. Occasional single-corner haze from generation vignetting; the review step catches bad cutouts.
@@ -77,7 +77,7 @@ All image-pipeline improvements are behind **feature flags in `config.py`** (env
 ### Models used
 - `claude-haiku-4-5` — outfit suggestions, coordinator, auto-tagging, garment detection, shopper scoring, gap detection (cost-sensitive)
 - `claude-sonnet-4-6` — style profile generation only (runs rarely, needs quality)
-- `gemini-2.5-flash-image` — garment cutout reconstruction + virtual try-on (image generation; ~$0.04/image, needs billing-enabled key)
+- `gemini-nano-banana-3` — garment cutout reconstruction, link import, catalog normalization + virtual try-on (image generation; ~$0.035-0.045/image incl. inputs at minimal thinking, needs billing-enabled key; override with `GEMINI_IMAGE_MODEL`)
 
 ### Running locally
 ```bash

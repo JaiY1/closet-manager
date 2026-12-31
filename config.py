@@ -7,6 +7,14 @@ load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
 SERPER_API_KEY = os.getenv("SERPER_API_KEY")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+# Gemini image model. Nano Banana 3 (Dec 2026) replaces gemini-2.5-flash-image,
+# which Google retires as early as Mar 15 2027. Override on Railway to roll back
+# without a code change, e.g. GEMINI_IMAGE_MODEL=gemini-2.5-flash-image.
+GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-nano-banana-3")
+# Reasoning effort for the image model. Nano Banana 3 defaults to "medium";
+# "minimal" is faster and cheaper (thinking tokens are billed). Set to "default"
+# to send no setting and let the model choose.
+GEMINI_THINKING_LEVEL = os.getenv("GEMINI_THINKING_LEVEL", "minimal").strip().lower()
 SECRET_KEY = os.getenv("SECRET_KEY")
 
 # All mutable data (SQLite DB, ChromaDB, uploaded/generated images, caches) lives
