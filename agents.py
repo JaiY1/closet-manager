@@ -8,7 +8,7 @@ from database import (
     get_style_profile, save_style_profile
 )
 from vector_store import search_garments
-from vision import describe_outfit
+from vision import describe_outfit, HAIKU_MODEL, response_text
 from shopping import search_shopping
 
 client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
@@ -167,8 +167,9 @@ def run_coordinator(user_query: str, user_id: int, history: list = None) -> str:
 
     for _ in range(5):
         response = client.messages.create(
-            model="claude-haiku-4-5",
-            max_tokens=600,
+            model=HAIKU_MODEL,
+            max_tokens=2000,
+            output_config={"effort": "low"},
             system=system,
             tools=_COORDINATOR_TOOLS,
             messages=messages
@@ -323,12 +324,12 @@ Add at most one ACCESSORY, and only if it genuinely improves the outfit.
 For each pick give one sentence on why the piece works in this outfit."""
 
     response = client.messages.create(
-        model="claude-haiku-4-5",
-        max_tokens=500,
-        output_config={"format": {"type": "json_schema", "schema": _SUGGEST_SCHEMA}},
+        model=HAIKU_MODEL,
+        max_tokens=2000,
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": _SUGGEST_SCHEMA}},
         messages=[{"role": "user", "content": prompt}]
     )
-    data = json.loads(response.content[0].text)
+    data = json.loads(response_text(response))
 
     results = []
     for item in data.get("items", []):
@@ -379,12 +380,12 @@ These are candidate garments from their wardrobe:
 For each garment visible in the outfit, return its ID only if you are highly confident it matches — same type AND similar color/pattern. If nothing in the list is a confident match for a visible garment, skip it. It is fine to return an empty list. Do not guess."""
 
     response = client.messages.create(
-        model="claude-haiku-4-5",
-        max_tokens=300,
-        output_config={"format": {"type": "json_schema", "schema": _DETECT_SCHEMA}},
+        model=HAIKU_MODEL,
+        max_tokens=2000,
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": _DETECT_SCHEMA}},
         messages=[{"role": "user", "content": prompt}]
     )
-    data = json.loads(response.content[0].text)
+    data = json.loads(response_text(response))
     return [int(i) for i in data.get("detected_ids", [])]
 
 
@@ -435,12 +436,13 @@ Most worn items: {worn_text or 'None yet'}
 Write the style profile now:"""
 
     response = client.messages.create(
-        model="claude-sonnet-4-6",
-        max_tokens=300,
+        model="claude-sonnet-5-6",
+        max_tokens=4000,
+        output_config={"effort": "medium"},
         messages=[{"role": "user", "content": prompt}]
     )
     import re
-    summary = response.content[0].text.strip()
+    summary = response_text(response).strip()
     # Strip markdown so it renders cleanly in the plain-text profile strip
     summary = re.sub(r'\*\*(.+?)\*\*', r'\1', summary)
     summary = re.sub(r'^#+\s*', '', summary, flags=re.MULTILINE)
@@ -498,13 +500,13 @@ For each result, decide:
 Give a one-sentence reason for each, referencing their actual style profile or wardrobe by name."""
 
     response = client.messages.create(
-        model="claude-haiku-4-5",
-        max_tokens=1500,
-        output_config={"format": {"type": "json_schema", "schema": _SHOP_SCORE_SCHEMA}},
+        model=HAIKU_MODEL,
+        max_tokens=4000,
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": _SHOP_SCORE_SCHEMA}},
         messages=[{"role": "user", "content": prompt}]
     )
 
-    scored = json.loads(response.content[0].text)["scored"]
+    scored = json.loads(response_text(response))["scored"]
     out = []
     for s in scored:
         idx = s.get("index")
@@ -566,12 +568,12 @@ For each gap, give a short category label, a one-sentence reason grounded in the
 wardrobe/style, and a specific shopping search query to fill it."""
 
     response = client.messages.create(
-        model="claude-haiku-4-5",
-        max_tokens=800,
-        output_config={"format": {"type": "json_schema", "schema": _GAP_SCHEMA}},
+        model=HAIKU_MODEL,
+        max_tokens=3000,
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": _GAP_SCHEMA}},
         messages=[{"role": "user", "content": prompt}]
     )
 
-    gaps = json.loads(response.content[0].text)["gaps"]
+    gaps = json.loads(response_text(response))["gaps"]
     _gaps_cache[user_id] = (time.time(), gaps)
     return gaps

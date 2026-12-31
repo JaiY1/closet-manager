@@ -26,8 +26,8 @@ from config import (
     CUTOUT_FIDELITY, CUTOUT_RETRY, CACHE_CUTOUTS, DATA_DIR,
 )
 
-# nano-banana. Image generation + editing from reference images.
-GEMINI_IMAGE_MODEL = "gemini-2.5-flash-image"
+# Nano Banana 3. Image generation + editing from reference images.
+GEMINI_IMAGE_MODEL = "gemini-nano-banana-3"
 
 # H: cache reconstructed cutouts by input hash so re-analyzing the same photo
 # (or re-confirming) never re-bills Gemini. Survives restarts (on disk).
@@ -70,10 +70,14 @@ def _resize_to_jpeg(image_bytes: bytes, max_size: int = 1024) -> bytes:
 
 
 def _extract_image(response) -> bytes:
-    """Pull the first inline image out of a Gemini generate_content response."""
+    """Pull the first inline image out of a Gemini generate_content response.
+    Skips the interim "thought" images Gemini 3 image models can return
+    before the final one."""
     for candidate in getattr(response, "candidates", None) or []:
         content = getattr(candidate, "content", None)
         for part in (getattr(content, "parts", None) or []):
+            if getattr(part, "thought", False):
+                continue
             inline = getattr(part, "inline_data", None)
             if inline is not None and getattr(inline, "data", None):
                 data = inline.data

@@ -9,6 +9,17 @@ from config import ANTHROPIC_API_KEY
 
 client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
 
+HAIKU_MODEL = "claude-haiku-5-5"
+
+
+def response_text(response) -> str:
+    """The answer text of a Claude response. Haiku 5.5 / Sonnet 5.6 think by
+    default, so the answer is no longer guaranteed to be content[0]."""
+    for block in response.content:
+        if block.type == "text":
+            return block.text
+    raise RuntimeError(f"Claude returned no text (stop_reason={response.stop_reason})")
+
 _LABEL_PROMPT = """Look at this clothing label/tag photo and extract the details printed on it.
 
 - brand: brand name exactly as printed, or empty string if not visible
@@ -36,9 +47,9 @@ def autotag_label(image_bytes: bytes) -> dict:
     b64 = base64.standard_b64encode(jpeg_bytes).decode("utf-8")
 
     response = client.messages.create(
-        model="claude-haiku-4-5",
-        max_tokens=200,
-        output_config={"format": {"type": "json_schema", "schema": _LABEL_SCHEMA}},
+        model=HAIKU_MODEL,
+        max_tokens=2000,
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": _LABEL_SCHEMA}},
         messages=[{
             "role": "user",
             "content": [
@@ -48,7 +59,7 @@ def autotag_label(image_bytes: bytes) -> dict:
         }]
     )
 
-    return json.loads(response.content[0].text)
+    return json.loads(response_text(response))
 
 
 _AUTOTAG_PROMPT = """Look at this clothing item and extract its details.
@@ -99,14 +110,15 @@ def describe_outfit(image_bytes: bytes) -> str:
     jpeg_bytes = _resize_to_jpeg(image_bytes)
     b64 = base64.standard_b64encode(jpeg_bytes).decode("utf-8")
     response = client.messages.create(
-        model="claude-haiku-4-5",
-        max_tokens=200,
+        model=HAIKU_MODEL,
+        max_tokens=2000,
+        output_config={"effort": "low"},
         messages=[{"role": "user", "content": [
             {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": b64}},
             {"type": "text", "text": _DESCRIBE_OUTFIT_PROMPT}
         ]}]
     )
-    return response.content[0].text.strip()
+    return response_text(response).strip()
 
 
 _DETECT_PROMPT = """Look at this photo of a person wearing an outfit. Identify each distinct wearable garment or accessory they have on.
@@ -163,9 +175,9 @@ def detect_garments_in_photo(image_bytes: bytes) -> list:
     b64 = base64.standard_b64encode(jpeg_bytes).decode("utf-8")
 
     response = client.messages.create(
-        model="claude-haiku-4-5",
-        max_tokens=1500,
-        output_config={"format": {"type": "json_schema", "schema": _DETECT_SCHEMA}},
+        model=HAIKU_MODEL,
+        max_tokens=4000,
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": _DETECT_SCHEMA}},
         messages=[{
             "role": "user",
             "content": [
@@ -175,7 +187,7 @@ def detect_garments_in_photo(image_bytes: bytes) -> list:
         }]
     )
 
-    return json.loads(response.content[0].text)["garments"]
+    return json.loads(response_text(response))["garments"]
 
 
 _BODY_CHECK_PROMPT = """Look at this photo, which someone wants to use as their reference photo for a virtual clothing try-on. Assess whether it's a good reference.
@@ -208,9 +220,9 @@ def check_body_photo(image_bytes: bytes) -> dict:
     jpeg_bytes = _resize_to_jpeg(image_bytes, max_size=768)
     b64 = base64.standard_b64encode(jpeg_bytes).decode("utf-8")
     response = client.messages.create(
-        model="claude-haiku-4-5",
-        max_tokens=200,
-        output_config={"format": {"type": "json_schema", "schema": _BODY_CHECK_SCHEMA}},
+        model=HAIKU_MODEL,
+        max_tokens=2000,
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": _BODY_CHECK_SCHEMA}},
         messages=[{
             "role": "user",
             "content": [
@@ -219,7 +231,7 @@ def check_body_photo(image_bytes: bytes) -> dict:
             ]
         }]
     )
-    r = json.loads(response.content[0].text)
+    r = json.loads(response_text(response))
     problems = []
     if not r.get("single_person"):
         problems.append("more than one person (or no clear subject)")
@@ -245,9 +257,9 @@ def autotag_garment(image_bytes: bytes) -> dict:
     b64 = base64.standard_b64encode(jpeg_bytes).decode("utf-8")
 
     response = client.messages.create(
-        model="claude-haiku-4-5",
-        max_tokens=350,
-        output_config={"format": {"type": "json_schema", "schema": _AUTOTAG_SCHEMA}},
+        model=HAIKU_MODEL,
+        max_tokens=2000,
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": _AUTOTAG_SCHEMA}},
         messages=[{
             "role": "user",
             "content": [
@@ -260,4 +272,4 @@ def autotag_garment(image_bytes: bytes) -> dict:
         }]
     )
 
-    return json.loads(response.content[0].text)
+    return json.loads(response_text(response))

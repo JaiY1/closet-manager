@@ -59,8 +59,8 @@ PERSIST_TRYON      = _flag("PERSIST_TRYON", True)        # E: disk-persist try-o
 REMBG_HYBRID       = _flag("REMBG_HYBRID", True)         # G: free rembg bg-removal for flat photos
 
 # --- Cost caps (protect the Gemini bill on a public deployment) --------------
-# A "generation" is one real (non-cached) Gemini image. At ~$0.04 each, the
-# monthly-global default caps spend near $40/mo. Set to 0 to disable a cap.
+# A "generation" is one real (non-cached) Gemini image. At ~$0.034 each (1K,
+# Nano Banana 3), the monthly-global default caps spend near $34/mo. Set to 0 to disable a cap.
 DAILY_USER_CAP     = int(os.getenv("DAILY_USER_CAP", "40"))     # per user, per day
 DAILY_GLOBAL_CAP   = int(os.getenv("DAILY_GLOBAL_CAP", "200"))  # everyone, per day
 MONTHLY_GLOBAL_CAP = int(os.getenv("MONTHLY_GLOBAL_CAP", "1000"))  # everyone, per month
